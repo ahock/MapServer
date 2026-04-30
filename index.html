@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🗺 Interaktive Karte</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0a0e1a;
+      --surface: #111827;
+      --surface2: #1a2235;
+      --accent: #00e5ff;
+      --accent2: #ff6b35;
+      --accent3: #7c3aed;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --border: rgba(0,229,255,0.15);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Syne', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ─── HEADER ─────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      z-index: 1000;
+      flex-shrink: 0;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+    .logo span { color: var(--accent); }
+
+    .header-stats {
+      display: flex;
+      gap: 20px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+    }
+    .stat {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .stat-label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.62rem; }
+    .stat-value { color: var(--accent); font-weight: 600; }
+
+    .header-controls { display: flex; gap: 8px; }
+    .btn {
+      padding: 6px 14px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-family: 'Syne', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.2s;
+      letter-spacing: 0.05em;
+    }
+    .btn:hover { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+    .btn.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+    .btn.danger:hover { background: var(--red); border-color: var(--red); }
+
+    /* ─── MAIN LAYOUT ────────────────────────────────── */
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ─── SIDEBAR ────────────────────────────────────── */
+    .sidebar {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      transition: width 0.25s ease;
+    }
+    .sidebar.collapsed {
+      width: 0;
+      border-right: none;
+    }
+
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* ─── SIDEBAR TOGGLE TAB ─────────────────────────── */
+    #sidebar-toggle {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 500;
+      width: 18px;
+      height: 52px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: none;
+      border-radius: 0 6px 6px 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent);
+      font-size: 0.8rem;
+      transition: background 0.2s;
+      user-select: none;
+    }
+    #sidebar-toggle:hover { background: var(--accent); color: var(--bg); }
+
+    .panel {
+      border-bottom: 1px solid var(--border);
+      padding: 16px;
+    }
+    .panel-title {
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .panel-title::before {
+      content: '';
+      display: inline-block;
+      width: 3px;
+      height: 12px;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+
+    /* Waypoint list */
+    .waypoint-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      margin-bottom: 4px;
+      cursor: pointer;
+      transition: background 0.15s;
+      border: 1px solid transparent;
+    }
+    .waypoint-item:hover { background: var(--surface2); border-color: var(--border); }
+    .waypoint-item.active { background: rgba(0,229,255,0.08); border-color: var(--accent); }
+
+    .wp-icon {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.85rem;
+      flex-shrink: 0;
+    }
+    .wp-info { flex: 1; min-width: 0; }
+    .wp-name { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wp-coords { font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; color: var(--muted); }
+
+    /* Moving markers */
+    .vehicle-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      margin-bottom: 4px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+    }
+    .vehicle-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; box-shadow: 0 0 0 0 currentColor; }
+      50% { opacity: 0.7; box-shadow: 0 0 0 4px transparent; }
+    }
+    .vehicle-info { flex: 1; min-width: 0; }
+    .vehicle-name { font-size: 0.8rem; font-weight: 600; }
+    .vehicle-status { font-size: 0.65rem; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+
+    /* Layer toggles */
+    .layer-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 0;
+      font-size: 0.8rem;
+    }
+    .toggle {
+      width: 34px; height: 18px;
+      background: var(--surface2);
+      border-radius: 9px;
+      position: relative;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      transition: background 0.2s;
+    }
+    .toggle.on { background: var(--accent); border-color: var(--accent); }
+    .toggle::after {
+      content: '';
+      position: absolute;
+      width: 12px; height: 12px;
+      background: white;
+      border-radius: 50%;
+      top: 2px; left: 2px;
+      transition: left 0.2s;
+    }
+    .toggle.on::after { left: 18px; }
+
+    /* Log */
+    #event-log {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      max-height: 160px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    #event-log::-webkit-scrollbar { width: 3px; }
+    #event-log::-webkit-scrollbar-thumb { background: var(--border); }
+    .log-entry {
+      padding: 3px 6px;
+      border-radius: 3px;
+      border-left: 2px solid var(--muted);
+      color: var(--muted);
+      opacity: 0;
+      animation: fadeIn 0.3s forwards;
+    }
+    .log-entry.info { border-color: var(--accent); color: var(--text); }
+    .log-entry.warn { border-color: var(--yellow); color: var(--yellow); }
+    .log-entry.success { border-color: var(--green); color: var(--green); }
+    @keyframes fadeIn { to { opacity: 1; } }
+
+    /* ─── MAP ─────────────────────────────────────────── */
+    #map {
+      flex: 1;
+      background: var(--bg);
+    }
+
+    /* Custom leaflet theme */
+    .leaflet-container { background: #0d1117 !important; }
+
+    .leaflet-control-zoom {
+      border: 1px solid var(--border) !important;
+      background: var(--surface) !important;
+    }
+    .leaflet-control-zoom a {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border-color: var(--border) !important;
+    }
+    .leaflet-control-zoom a:hover { background: var(--accent) !important; color: var(--bg) !important; }
+
+    .leaflet-popup-content-wrapper {
+      background: var(--surface) !important;
+      border: 1px solid var(--border) !important;
+      border-radius: 8px !important;
+      color: var(--text) !important;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
+    }
+    .leaflet-popup-tip { background: var(--surface) !important; }
+    .leaflet-popup-content { font-family: 'Syne', sans-serif; min-width: 160px; }
+
+    .popup-title { font-size: 0.95rem; font-weight: 800; margin-bottom: 6px; color: var(--accent); }
+    .popup-row { display: flex; justify-content: space-between; font-size: 0.75rem; margin-bottom: 3px; color: var(--muted); }
+    .popup-row span:last-child { color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; }
+
+    /* Custom marker styles */
+    .custom-marker {
+      width: 32px; height: 32px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      display: flex; align-items: center; justify-content: center;
+      border: 2px solid rgba(255,255,255,0.3);
+      box-shadow: 0 3px 12px rgba(0,0,0,0.4);
+    }
+    .custom-marker .icon { transform: rotate(45deg); font-size: 14px; }
+
+    .vehicle-marker {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      border: 2px solid rgba(255,255,255,0.4);
+      box-shadow: 0 0 12px currentColor;
+      animation: markerPulse 2s infinite;
+    }
+    @keyframes markerPulse {
+      0%, 100% { box-shadow: 0 0 6px currentColor; }
+      50% { box-shadow: 0 0 18px currentColor; }
+    }
+
+    /* Coordinate display */
+    #coords-display {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 4px 14px;
+      border-radius: 20px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+      z-index: 500;
+      pointer-events: none;
+    }
+
+    /* Mode indicator */
+    #mode-indicator {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--accent);
+      color: var(--bg);
+      padding: 6px 16px;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      z-index: 500;
+      display: none;
+      animation: slideDown 0.3s ease;
+    }
+    @keyframes slideDown { from { opacity: 0; transform: translateX(-50%) translateY(-10px); } }
+
+    .leaflet-routing-container { display: none !important; }
+
+    /* ─── LIGHT MODE ─────────────────────────────────── */
+    body.light {
+      --bg: #eef0f5;
+      --surface: #ffffff;
+      --surface2: #f1f3f8;
+      --accent: #0099bb;
+      --accent2: #e05520;
+      --accent3: #6d28d9;
+      --green: #059669;
+      --yellow: #b45309;
+      --red: #dc2626;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: rgba(0,0,0,0.1);
+    }
+    body.light .leaflet-container { background: #dce3ea !important; }
+    body.light .leaflet-control-zoom { box-shadow: 0 1px 4px rgba(0,0,0,0.15) !important; }
+    body.light #coords-display { box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🗺 <span>GEO</span>TRACK</div>
+  <div class="header-stats">
+    <div class="stat">
+      <span class="stat-label">Marker</span>
+      <span class="stat-value" id="stat-markers">0</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Wegpunkte</span>
+      <span class="stat-value" id="stat-waypoints">0</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Fahrzeuge</span>
+      <span class="stat-value" id="stat-vehicles">0</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Flächen</span>
+      <span class="stat-value" id="stat-zones">0</span>
+    </div>
+  </div>
+  <div class="header-controls">
+    <button class="btn" id="btn-marker" onclick="setMode('marker')">📍 Marker</button>
+    <button class="btn" id="btn-waypoint" onclick="setMode('waypoint')">🔵 Wegpunkt</button>
+    <button class="btn" id="btn-zone" onclick="setMode('zone')">⬡ Fläche</button>
+    <button class="btn" id="btn-theme" onclick="toggleTheme()">☀️ Hell</button>
+    <button class="btn danger" onclick="clearAll()">✕ Alles löschen</button>
+  </div>
+</header>
+
+<div class="main">
+  <aside class="sidebar collapsed" id="sidebar">
+    <!-- Waypoints -->
+    <div class="panel">
+      <div class="panel-title">Wegpunkte &amp; Route</div>
+      <div id="waypoint-list">
+        <div style="color:var(--muted);font-size:0.75rem;">Klicke auf die Karte im Wegpunkt-Modus</div>
+      </div>
+      <button class="btn" style="margin-top:10px;width:100%;" onclick="drawRoute()">Route berechnen</button>
+    </div>
+
+    <!-- Moving Vehicles -->
+    <div class="panel">
+      <div class="panel-title">Live-Fahrzeuge</div>
+      <div id="vehicle-list"></div>
+      <button class="btn" style="margin-top:10px;width:100%;" onclick="addVehicle()">+ Fahrzeug hinzufügen</button>
+    </div>
+
+    <!-- Layer Control -->
+    <div class="panel">
+      <div class="panel-title">Layer</div>
+      <div class="layer-toggle">
+        <span>Satelliten-Kacheln</span>
+        <div class="toggle" id="toggle-satellite" onclick="toggleLayer('satellite')"></div>
+      </div>
+      <div class="layer-toggle">
+        <span>Heatmap</span>
+        <div class="toggle on" id="toggle-heatmap" onclick="toggleLayer('heatmap')"></div>
+      </div>
+      <div class="layer-toggle">
+        <span>Fahrtrouten</span>
+        <div class="toggle on" id="toggle-routes" onclick="toggleLayer('routes')"></div>
+      </div>
+      <div class="layer-toggle">
+        <span>Zonen</span>
+        <div class="toggle on" id="toggle-zones" onclick="toggleLayer('zones')"></div>
+      </div>
+    </div>
+
+    <!-- Predefined Zones Info -->
+    <div class="panel">
+      <div class="panel-title">Vordefinierte Zonen</div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;align-items:center;gap:8px;font-size:0.78rem;">
+          <div style="width:12px;height:12px;background:rgba(16,185,129,0.4);border:1px solid #10b981;border-radius:2px;flex-shrink:0;"></div>
+          <span>Naturschutzgebiet</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:0.78rem;">
+          <div style="width:12px;height:12px;background:rgba(239,68,68,0.3);border:1px solid #ef4444;border-radius:2px;flex-shrink:0;"></div>
+          <span>Sperrzone</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:0.78rem;">
+          <div style="width:12px;height:12px;background:rgba(245,158,11,0.3);border:1px solid #f59e0b;border-radius:2px;flex-shrink:0;"></div>
+          <span>Baugebiet</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:0.78rem;">
+          <div style="width:12px;height:12px;background:rgba(124,58,237,0.3);border:1px solid #7c3aed;border-radius:2px;flex-shrink:0;"></div>
+          <span>Kontrollzone</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="panel" style="flex:1;">
+      <div class="panel-title">Ereignisprotokoll</div>
+      <div id="event-log"></div>
+    </div>
+  </aside>
+
+  <div style="position:relative;flex:1;display:flex;flex-direction:column;">
+    <div id="sidebar-toggle" onclick="toggleSidebar()" title="Seitenleiste ein-/ausblenden">›</div>
+    <div id="map"></div>
+    <div id="coords-display">Bewege die Maus über die Karte</div>
+    <div id="mode-indicator">MARKER-MODUS AKTIV</div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ─── STATE ────────────────────────────────────────────
+const state = {
+  mode: null,
+  markers: [],
+  waypoints: [],
+  zones: [],
+  vehicles: [],
+  routeLines: [],
+  zonePolygon: null,
+  zonePoints: [],
+  vehicleCounter: 0,
+};
+
+const layers = {
+  satellite: false,
+  heatmap: true,
+  routes: true,
+  zones: true,
+};
+
+// ─── MAP INIT ─────────────────────────────────────────
+const map = L.map('map', {
+  center: [50.388, 8.072],   // Limburg an der Lahn
+  zoom: 13,
+  zoomControl: true,
+});
+
+let currentTheme = 'dark';
+
+// Dark tile layer (CartoDB Dark Matter)
+const darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap © CARTO',
+  maxZoom: 19,
+}).addTo(map);
+
+// Light tile layer (CartoDB Positron)
+const lightTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap © CARTO',
+  maxZoom: 19,
+});
+
+// Satellite tiles (not active by default)
+const satTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles © Esri',
+  maxZoom: 19,
+});
+
+// ─── PREDEFINED ZONES ─────────────────────────────────
+const predefinedZones = [
+  {
+    name: "Naturschutzgebiet Limburg",
+    coords: [[50.405, 8.040],[50.415, 8.060],[50.410, 8.080],[50.398, 8.075],[50.393, 8.055]],
+    color: '#10b981', fillOpacity: 0.18, icon: '🌿', desc: 'Geschütztes Waldgebiet'
+  },
+  {
+    name: "Sperrzone Industriegebiet",
+    coords: [[50.372, 8.090],[50.378, 8.110],[50.370, 8.118],[50.363, 8.100]],
+    color: '#ef4444', fillOpacity: 0.22, icon: '⛔', desc: 'Zutritt verboten'
+  },
+  {
+    name: "Baugebiet Nord",
+    coords: [[50.400, 8.010],[50.408, 8.025],[50.402, 8.038],[50.394, 8.028]],
+    color: '#f59e0b', fillOpacity: 0.2, icon: '🏗', desc: 'Aktives Baugebiet'
+  },
+  {
+    name: "Kontrollzone Stadtmitte",
+    coords: [[50.385, 8.060],[50.392, 8.068],[50.390, 8.080],[50.382, 8.078],[50.380, 8.065]],
+    color: '#7c3aed', fillOpacity: 0.2, icon: '📡', desc: 'Überwachungsbereich'
+  },
+];
+
+const zoneLayer    = L.layerGroup().addTo(map);
+const apiZoneLayer = L.layerGroup().addTo(map);
+const apiZones     = new Map(); /* id → { poly, label } */
+
+predefinedZones.forEach(z => {
+  const poly = L.polygon(z.coords, {
+    color: z.color,
+    fillColor: z.color,
+    fillOpacity: z.fillOpacity,
+    weight: 2,
+    dashArray: '6,4',
+  });
+  poly.bindPopup(`
+    <div class="popup-title">${z.icon} ${z.name}</div>
+    <div class="popup-row"><span>Typ</span><span>${z.desc}</span></div>
+    <div class="popup-row"><span>Status</span><span style="color:${z.color}">Aktiv</span></div>
+  `);
+  zoneLayer.addLayer(poly);
+
+  // Zone label
+  const center = poly.getBounds().getCenter();
+  const label = L.marker(center, {
+    icon: L.divIcon({
+      className: '',
+      html: `<div style="font-family:Syne,sans-serif;font-size:10px;font-weight:800;color:${z.color};white-space:nowrap;text-shadow:0 1px 3px #000;letter-spacing:0.05em;">${z.icon} ${z.name}</div>`,
+      iconAnchor: [0, 0],
+    }),
+    interactive: false,
+  });
+  zoneLayer.addLayer(label);
+  state.zones.push(poly);
+});
+
+// ─── PREDEFINED MARKERS ───────────────────────────────
+const poiData = [
+  { lat: 50.3840, lng: 8.0720, name: "Dom St. Georg", type: "landmark", icon: "⛪", color: "#00e5ff" },
+  { lat: 50.3898, lng: 8.0628, name: "Bahnhof Limburg", type: "transport", icon: "🚉", color: "#10b981" },
+  { lat: 50.3810, lng: 8.0690, name: "Krankenhaus", type: "medical", icon: "🏥", color: "#ef4444" },
+  { lat: 50.3860, lng: 8.0800, name: "Schloss Oranienstein", type: "landmark", icon: "🏰", color: "#f59e0b" },
+  { lat: 50.3920, lng: 8.0750, name: "Stadtpark", type: "nature", icon: "🌳", color: "#10b981" },
+  { lat: 50.3780, lng: 8.0580, name: "Marktplatz", type: "town", icon: "🏛", color: "#00e5ff" },
+  { lat: 50.3950, lng: 8.0450, name: "Autobahnauffahrt A3", type: "transport", icon: "🛣", color: "#7c3aed" },
+  { lat: 50.3750, lng: 8.0850, name: "Feuerwache", type: "emergency", icon: "🚒", color: "#ff6b35" },
+];
+
+const markerGroup = L.layerGroup().addTo(map);
+
+poiData.forEach(poi => {
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="custom-marker" style="background:${poi.color}22;border-color:${poi.color};"><span class="icon">${poi.icon}</span></div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -34],
+  });
+
+  const m = L.marker([poi.lat, poi.lng], { icon })
+    .bindPopup(`
+      <div class="popup-title">${poi.icon} ${poi.name}</div>
+      <div class="popup-row"><span>Typ</span><span>${poi.type}</span></div>
+      <div class="popup-row"><span>Koordinaten</span><span>${poi.lat.toFixed(4)}, ${poi.lng.toFixed(4)}</span></div>
+    `)
+    .addTo(markerGroup);
+  state.markers.push(m);
+});
+
+updateStats();
+addLog('Karte initialisiert – Limburg an der Lahn', 'success');
+addLog(`${poiData.length} POI-Marker geladen`, 'info');
+addLog(`${predefinedZones.length} Zonen aktiv`, 'info');
+
+// ─── PREDEFINED WAYPOINT ROUTE ────────────────────────
+const defaultWaypoints = [
+  { lat: 50.3840, lng: 8.0720, name: "Dom St. Georg" },
+  { lat: 50.3860, lng: 8.0750, name: "Altstadt" },
+  { lat: 50.3898, lng: 8.0628, name: "Bahnhof" },
+  { lat: 50.3950, lng: 8.0550, name: "Nordstadt" },
+];
+
+const waypointGroup = L.layerGroup().addTo(map);
+const routeGroup = L.layerGroup().addTo(map);
+
+defaultWaypoints.forEach((wp, i) => {
+  addWaypointMarker(wp.lat, wp.lng, wp.name, i);
+});
+drawRoute();
+
+// ─── VEHICLES (MOVING MARKERS) ────────────────────────
+const vehicleGroup = L.layerGroup().addTo(map);
+
+const vehicleTypes = [
+  { name: "Bus Linie 5", icon: "🚌", color: "#00e5ff", speed: 0.0004 },
+  { name: "Streifenwagen", icon: "🚔", color: "#ff6b35", speed: 0.0006 },
+  { name: "Lieferfahrzeug", icon: "🚚", color: "#10b981", speed: 0.0003 },
+  { name: "Notarztwagen", icon: "🚑", color: "#ef4444", speed: 0.0008 },
+];
+
+// Circular paths for vehicles
+const vehiclePaths = [
+  [[50.385, 8.072],[50.388, 8.078],[50.391, 8.075],[50.389, 8.068],[50.385, 8.072]],
+  [[50.379, 8.065],[50.382, 8.075],[50.387, 8.078],[50.386, 8.068],[50.379, 8.065]],
+  [[50.393, 8.060],[50.396, 8.068],[50.394, 8.075],[50.390, 8.070],[50.393, 8.060]],
+  [[50.376, 8.080],[50.380, 8.085],[50.384, 8.080],[50.381, 8.073],[50.376, 8.080]],
+];
+
+vehicleTypes.forEach((vt, i) => {
+  createVehicle(vt.name, vt.icon, vt.color, vehiclePaths[i], vt.speed);
+});
+
+function createVehicle(name, icon, color, path, speed) {
+  const id = state.vehicleCounter++;
+  const vehicle = {
+    id, name, icon, color, path, speed,
+    pathIndex: Math.floor(Math.random() * path.length),
+    t: Math.random(),
+    marker: null,
+    trail: [],
+    trailLine: null,
+  };
+
+  const vIcon = L.divIcon({
+    className: '',
+    html: `<div class="vehicle-marker" style="background:${color}22;border-color:${color};color:${color};">${icon}</div>`,
+    iconSize: [36, 36],
+    iconAnchor: [18, 18],
+    popupAnchor: [0, -20],
+  });
+
+  vehicle.marker = L.marker([path[0][0], path[0][1]], { icon: vIcon, zIndexOffset: 1000 })
+    .bindPopup(`
+      <div class="popup-title">${icon} ${name}</div>
+      <div class="popup-row"><span>Status</span><span style="color:${color}">In Bewegung</span></div>
+      <div class="popup-row"><span>Geschwindigkeit</span><span>${(speed * 100000).toFixed(1)} km/h sim</span></div>
+    `)
+    .addTo(vehicleGroup);
+
+  vehicle.trailLine = L.polyline([], {
+    color, weight: 2, opacity: 0.4, dashArray: '4,6'
+  }).addTo(vehicleGroup);
+
+  state.vehicles.push(vehicle);
+  updateVehicleList();
+  updateStats();
+  return vehicle;
+}
+
+// ─── ANIMATION LOOP ───────────────────────────────────
+function animateVehicles() {
+  state.vehicles.forEach(v => {
+    const path = v.path;
+    const next = (v.pathIndex + 1) % path.length;
+
+    v.t += v.speed;
+    if (v.t >= 1) {
+      v.t = 0;
+      v.pathIndex = next;
+    }
+
+    const from = path[v.pathIndex];
+    const to = path[(v.pathIndex + 1) % path.length];
+    const lat = from[0] + (to[0] - from[0]) * v.t;
+    const lng = from[1] + (to[1] - from[1]) * v.t;
+
+    v.marker.setLatLng([lat, lng]);
+
+    // Trail
+    v.trail.push([lat, lng]);
+    if (v.trail.length > 40) v.trail.shift();
+    if (layers.routes) v.trailLine.setLatLngs(v.trail);
+
+    // Update sidebar speed display
+    const el = document.getElementById(`vehicle-status-${v.id}`);
+    if (el) el.textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  });
+
+  requestAnimationFrame(animateVehicles);
+}
+animateVehicles();
+
+// ─── MAP INTERACTION ──────────────────────────────────
+let currentMode = null;
+let userZonePoints = [];
+let userZoneLine = null;
+
+function setMode(mode) {
+  if (currentMode === mode) {
+    currentMode = null;
+    document.getElementById('mode-indicator').style.display = 'none';
+    document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+    if (userZoneLine) { map.removeLayer(userZoneLine); userZoneLine = null; }
+    userZonePoints = [];
+    return;
+  }
+  currentMode = mode;
+  document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`btn-${mode}`)?.classList.add('active');
+
+  const labels = {
+    marker: '📍 MARKER-MODUS — Klicke zum Platzieren',
+    waypoint: '🔵 WEGPUNKT-MODUS — Klicke zum Hinzufügen',
+    zone: '⬡ ZONEN-MODUS — Klicke Eckpunkte, Doppelklick zum Abschließen',
+  };
+  const ind = document.getElementById('mode-indicator');
+  ind.textContent = labels[mode];
+  ind.style.display = 'block';
+
+  if (mode !== 'zone') {
+    if (userZoneLine) { map.removeLayer(userZoneLine); userZoneLine = null; }
+    userZonePoints = [];
+  }
+}
+
+map.on('click', (e) => {
+  if (!currentMode) return;
+  const { lat, lng } = e.latlng;
+
+  if (currentMode === 'marker') {
+    placeUserMarker(lat, lng);
+  } else if (currentMode === 'waypoint') {
+    const name = `WP ${state.waypoints.length + 1}`;
+    addWaypointMarker(lat, lng, name, state.waypoints.length);
+    addLog(`Wegpunkt "${name}" gesetzt: ${lat.toFixed(4)}, ${lng.toFixed(4)}`, 'info');
+    drawRoute();
+  } else if (currentMode === 'zone') {
+    userZonePoints.push([lat, lng]);
+    if (userZoneLine) map.removeLayer(userZoneLine);
+    userZoneLine = L.polyline(userZonePoints, { color: '#00e5ff', weight: 2, dashArray: '6,4' }).addTo(map);
+    addLog(`Zonenpunkt ${userZonePoints.length}: ${lat.toFixed(4)}, ${lng.toFixed(4)}`, 'info');
+  }
+});
+
+map.on('dblclick', (e) => {
+  if (currentMode === 'zone' && userZonePoints.length >= 3) {
+    L.DomEvent.stop(e);
+    const poly = L.polygon(userZonePoints, {
+      color: '#00e5ff',
+      fillColor: '#00e5ff',
+      fillOpacity: 0.12,
+      weight: 2,
+      dashArray: '6,4',
+    });
+    poly.bindPopup(`<div class="popup-title">📐 Benutzerdefinierte Zone</div><div class="popup-row"><span>Punkte</span><span>${userZonePoints.length}</span></div>`);
+    zoneLayer.addLayer(poly);
+    state.zones.push(poly);
+
+    if (userZoneLine) { map.removeLayer(userZoneLine); userZoneLine = null; }
+    userZonePoints = [];
+    setMode(null);
+    updateStats();
+    addLog('Neue Zone erstellt', 'success');
+  }
+});
+
+map.on('mousemove', (e) => {
+  document.getElementById('coords-display').textContent =
+    `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+});
+
+// ─── MARKER PLACEMENT ─────────────────────────────────
+const markerColors = ['#00e5ff','#ff6b35','#10b981','#f59e0b','#7c3aed','#ef4444'];
+let markerColorIdx = 0;
+
+function placeUserMarker(lat, lng) {
+  const color = markerColors[markerColorIdx++ % markerColors.length];
+  const num = state.markers.length + 1;
+
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="custom-marker" style="background:${color}33;border-color:${color};">
+             <span class="icon" style="color:${color};font-size:11px;font-weight:800;">${num}</span>
+           </div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -34],
+  });
+
+  const m = L.marker([lat, lng], { icon })
+    .bindPopup(`
+      <div class="popup-title">📍 Marker #${num}</div>
+      <div class="popup-row"><span>Lat</span><span>${lat.toFixed(5)}</span></div>
+      <div class="popup-row"><span>Lng</span><span>${lng.toFixed(5)}</span></div>
+      <div class="popup-row"><span>Aktion</span><span><a href="#" onclick="removeMarker(${state.markers.length})" style="color:#ef4444">Löschen</a></span></div>
+    `)
+    .addTo(markerGroup);
+
+  state.markers.push(m);
+  updateStats();
+  addLog(`Marker #${num} platziert: ${lat.toFixed(4)}, ${lng.toFixed(4)}`, 'success');
+}
+
+// ─── WAYPOINTS ────────────────────────────────────────
+function addWaypointMarker(lat, lng, name, index) {
+  const icon = L.divIcon({
+    className: '',
+    html: `<div style="width:22px;height:22px;background:#111827;border:2px solid #00e5ff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#00e5ff;font-family:JetBrains Mono,monospace;">${index + 1}</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+    popupAnchor: [0, -14],
+  });
+
+  const m = L.marker([lat, lng], { icon })
+    .bindPopup(`<div class="popup-title">🔵 ${name}</div><div class="popup-row"><span>Index</span><span>${index + 1}</span></div><div class="popup-row"><span>Coords</span><span>${lat.toFixed(4)}, ${lng.toFixed(4)}</span></div>`)
+    .addTo(waypointGroup);
+
+  state.waypoints.push({ lat, lng, name, marker: m });
+  updateWaypointList();
+  updateStats();
+}
+
+function drawRoute() {
+  routeGroup.clearLayers();
+  if (state.waypoints.length < 2) return;
+
+  const coords = state.waypoints.map(w => [w.lat, w.lng]);
+
+  // Draw animated dashed route line
+  const routeLine = L.polyline(coords, {
+    color: '#00e5ff',
+    weight: 3,
+    opacity: 0.8,
+    dashArray: '10, 8',
+  });
+
+  // Glow effect
+  const glowLine = L.polyline(coords, {
+    color: '#00e5ff',
+    weight: 8,
+    opacity: 0.1,
+  });
+
+  if (layers.routes) {
+    routeGroup.addLayer(glowLine);
+    routeGroup.addLayer(routeLine);
+  }
+
+  // Distance
+  let totalDist = 0;
+  for (let i = 1; i < coords.length; i++) {
+    totalDist += map.distance(coords[i-1], coords[i]);
+  }
+  addLog(`Route: ${coords.length} Punkte, ${(totalDist/1000).toFixed(2)} km`, 'success');
+}
+
+// ─── VEHICLE MANAGEMENT ───────────────────────────────
+const extraVehicles = [
+  { name: "Taxi", icon: "🚕", color: "#f59e0b", speed: 0.0005 },
+  { name: "E-Scooter", icon: "🛴", color: "#10b981", speed: 0.0002 },
+  { name: "Drohne", icon: "🚁", color: "#7c3aed", speed: 0.0010 },
+  { name: "Fahrrad", icon: "🚲", color: "#ff6b35", speed: 0.00015 },
+];
+let extraVehicleIdx = 0;
+
+function addVehicle() {
+  const vt = extraVehicles[extraVehicleIdx++ % extraVehicles.length];
+  const center = map.getCenter();
+  const r = 0.01;
+  const path = Array.from({length: 6}, (_, i) => {
+    const angle = (i / 6) * 2 * Math.PI;
+    return [center.lat + Math.sin(angle) * r, center.lng + Math.cos(angle) * r * 1.5];
+  });
+  path.push(path[0]);
+  createVehicle(vt.name, vt.icon, vt.color, path, vt.speed);
+  addLog(`${vt.icon} ${vt.name} zur Karte hinzugefügt`, 'success');
+}
+
+// ─── UI UPDATES ───────────────────────────────────────
+function updateWaypointList() {
+  const el = document.getElementById('waypoint-list');
+  if (state.waypoints.length === 0) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:0.75rem;">Klicke auf die Karte im Wegpunkt-Modus</div>';
+    return;
+  }
+  el.innerHTML = state.waypoints.map((wp, i) => `
+    <div class="waypoint-item" onclick="flyTo(${wp.lat},${wp.lng})">
+      <div class="wp-icon" style="background:#00e5ff22;color:#00e5ff;">${i+1}</div>
+      <div class="wp-info">
+        <div class="wp-name">${wp.name}</div>
+        <div class="wp-coords">${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateVehicleList() {
+  const el = document.getElementById('vehicle-list');
+  el.innerHTML = state.vehicles.map(v => `
+    <div class="vehicle-item">
+      <div class="vehicle-dot" style="background:${v.color};color:${v.color};"></div>
+      <div class="vehicle-info">
+        <div class="vehicle-name">${v.icon} ${v.name}</div>
+        <div class="vehicle-status" id="vehicle-status-${v.id}">wird verfolgt...</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateStats() {
+  document.getElementById('stat-markers').textContent = state.markers.length;
+  document.getElementById('stat-waypoints').textContent = state.waypoints.length;
+  document.getElementById('stat-vehicles').textContent = state.vehicles.length;
+  document.getElementById('stat-zones').textContent = state.zones.length + apiZones.size;
+}
+
+function flyTo(lat, lng) {
+  map.flyTo([lat, lng], 15, { duration: 1.2 });
+}
+
+function removeMarker(idx) {
+  if (state.markers[idx]) {
+    markerGroup.removeLayer(state.markers[idx]);
+    state.markers.splice(idx, 1);
+    updateStats();
+    addLog('Marker entfernt', 'warn');
+  }
+}
+
+function clearAll() {
+  state.markers.forEach(m => markerGroup.removeLayer(m));
+  state.markers = [];
+  state.waypoints.forEach(w => waypointGroup.removeLayer(w.marker));
+  state.waypoints = [];
+  routeGroup.clearLayers();
+  updateStats();
+  updateWaypointList();
+  addLog('Alle benutzerdefinierten Elemente gelöscht', 'warn');
+}
+
+function toggleLayer(name) {
+  layers[name] = !layers[name];
+  const toggle = document.getElementById(`toggle-${name}`);
+  toggle.classList.toggle('on', layers[name]);
+
+  if (name === 'satellite') {
+    if (layers.satellite) {
+      satTiles.addTo(map); darkTiles.remove(); lightTiles.remove();
+    } else {
+      satTiles.remove();
+      if (currentTheme === 'light') lightTiles.addTo(map); else darkTiles.addTo(map);
+    }
+  } else if (name === 'zones') {
+    if (layers.zones) { zoneLayer.addTo(map); apiZoneLayer.addTo(map); }
+    else { map.removeLayer(zoneLayer); map.removeLayer(apiZoneLayer); }
+  } else if (name === 'routes') {
+    if (layers.routes) {
+      routeGroup.addTo(map);
+      state.vehicles.forEach(v => v.trailLine.addTo(vehicleGroup));
+    } else {
+      map.removeLayer(routeGroup);
+      state.vehicles.forEach(v => vehicleGroup.removeLayer(v.trailLine));
+    }
+  }
+
+  addLog(`Layer "${name}" ${layers[name] ? 'aktiviert' : 'deaktiviert'}`, 'info');
+}
+
+// ─── LOGGING ──────────────────────────────────────────
+function addLog(msg, type = 'info') {
+  const log = document.getElementById('event-log');
+  const time = new Date().toLocaleTimeString('de-DE', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const el = document.createElement('div');
+  el.className = `log-entry ${type}`;
+  el.textContent = `${time} ${msg}`;
+  log.prepend(el);
+  while (log.children.length > 20) log.removeChild(log.lastChild);
+}
+
+// Init vehicle list
+updateVehicleList();
+
+// ─── THEME TOGGLE ─────────────────────────────────────
+function applyTheme(theme) {
+  currentTheme = theme;
+  const isLight = theme === 'light';
+  document.body.classList.toggle('light', isLight);
+  document.getElementById('btn-theme').textContent = isLight ? '🌙 Dunkel' : '☀️ Hell';
+  if (!layers.satellite) {
+    if (isLight) { darkTiles.remove();  lightTiles.addTo(map); }
+    else         { lightTiles.remove(); darkTiles.addTo(map);  }
+  }
+  addLog(`Thema: ${isLight ? 'Hell' : 'Dunkel'}`, 'info');
+}
+
+function toggleTheme() {
+  applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+}
+
+// ─── SIDEBAR TOGGLE ───────────────────────────────────
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const btn     = document.getElementById('sidebar-toggle');
+  const open    = sidebar.classList.toggle('collapsed');
+  btn.textContent = open ? '›' : '‹';
+}
+
+// ─── API: ZONE MANAGEMENT ─────────────────────────────
+function _renderZone(zone) {
+  const poly = L.polygon(zone.coords, {
+    color: zone.color,
+    fillColor: zone.color,
+    fillOpacity: zone.fillOpacity || 0.2,
+    weight: 2,
+    dashArray: '6,4',
+  });
+  const title = (zone.icon ? zone.icon + ' ' : '') + zone.name;
+  poly.bindPopup(`
+    <div class="popup-title">${title}</div>
+    ${zone.desc ? `<div class="popup-row"><span>Beschreibung</span><span>${zone.desc}</span></div>` : ''}
+    <div class="popup-row"><span>ID</span><span>#${zone.id}</span></div>
+    <div class="popup-row"><span>Status</span><span style="color:${zone.color}">API-Zone</span></div>
+  `);
+  apiZoneLayer.addLayer(poly);
+
+  const center = poly.getBounds().getCenter();
+  const label = L.marker(center, {
+    icon: L.divIcon({
+      className: '',
+      html: `<div style="font-family:Syne,sans-serif;font-size:10px;font-weight:800;color:${zone.color};white-space:nowrap;text-shadow:0 1px 3px #000;letter-spacing:0.05em;">${title}</div>`,
+      iconAnchor: [0, 0],
+    }),
+    interactive: false,
+  });
+  apiZoneLayer.addLayer(label);
+  return { poly, label };
+}
+
+function addZoneToMap(zone) {
+  apiZones.set(zone.id, _renderZone(zone));
+  updateStats();
+}
+
+function updateZoneOnMap(zone) {
+  const existing = apiZones.get(zone.id);
+  if (existing) {
+    apiZoneLayer.removeLayer(existing.poly);
+    apiZoneLayer.removeLayer(existing.label);
+  }
+  apiZones.set(zone.id, _renderZone(zone));
+  updateStats();
+}
+
+function removeZoneFromMap(id) {
+  const existing = apiZones.get(id);
+  if (existing) {
+    apiZoneLayer.removeLayer(existing.poly);
+    apiZoneLayer.removeLayer(existing.label);
+    apiZones.delete(id);
+    updateStats();
+  }
+}
+
+// ─── API: SERVER-SENT EVENTS ──────────────────────────
+function createVehicleFromAPI(data) {
+  const name  = data.name  || "API-Fahrzeug";
+  const icon  = data.icon  || "🚗";
+  const color = data.color || "#00e5ff";
+  const speed = typeof data.speed === "number" ? data.speed : 0.0004;
+  const lat   = typeof data.lat   === "number" ? data.lat   : map.getCenter().lat;
+  const lng   = typeof data.lng   === "number" ? data.lng   : map.getCenter().lng;
+
+  const r = 0.01;
+  const path = Array.from({length: 6}, (_, i) => {
+    const angle = (i / 6) * 2 * Math.PI;
+    return [lat + Math.sin(angle) * r, lng + Math.cos(angle) * r * 1.5];
+  });
+  path.push(path[0]);
+
+  createVehicle(name, icon, color, path, speed);
+  addLog(`${icon} "${name}" via API hinzugefügt`, 'success');
+}
+
+const evtSource = new EventSource('/api/vehicles/stream');
+evtSource.onmessage = (e) => {
+  try {
+    const msg = JSON.parse(e.data);
+    if      (msg.type === 'vehicle')      createVehicleFromAPI(msg.data);
+    else if (msg.type === 'zone_created') { addZoneToMap(msg.data);              addLog(`Zone "#${msg.data.id} ${msg.data.name}" erstellt`, 'success'); }
+    else if (msg.type === 'zone_updated') { updateZoneOnMap(msg.data);           addLog(`Zone "#${msg.data.id} ${msg.data.name}" aktualisiert`, 'info'); }
+    else if (msg.type === 'zone_deleted') { removeZoneFromMap(msg.data.id);      addLog(`Zone #${msg.data.id} gelöscht`, 'warn'); }
+    else if (msg.type === 'theme')        { applyTheme(msg.data.theme); }
+  } catch (_) {}
+};
+evtSource.onerror = () => addLog('API-Stream unterbrochen, verbinde neu…', 'warn');
+</script>
+</body>
+</html>

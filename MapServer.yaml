@@ -1,0 +1,503 @@
+openapi: 3.0.3
+
+info:
+  title: MapServer
+  description: >
+    REST + SSE API for the GeoTrack interactive map server.
+    All mutating endpoints broadcast the change to every connected browser tab
+    via the Server-Sent Events stream at `GET /api/vehicles/stream`.
+  version: 1.0.0
+  contact:
+    email: andreas4hock@gmail.com
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: theme
+    description: UI theme (dark / light)
+  - name: vehicles
+    description: Moving vehicle markers on the map
+  - name: zones
+    description: Polygon zones on the map (full CRUD)
+  - name: stream
+    description: Server-Sent Events – real-time push to all connected clients
+
+# ─────────────────────────────────────────────────────────────
+# PATHS
+# ─────────────────────────────────────────────────────────────
+paths:
+
+  # ── Theme ──────────────────────────────────────────────────
+  /api/theme:
+    get:
+      tags: [theme]
+      summary: Get current theme
+      operationId: getTheme
+      responses:
+        '200':
+          description: Current theme
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThemeResponse'
+              example:
+                theme: dark
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [theme]
+      summary: Set theme
+      operationId: setTheme
+      description: >
+        Updates the active UI theme and persists it to `config.json`.
+        Broadcasts a `theme` event to all SSE subscribers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThemeRequest'
+            example:
+              theme: light
+      responses:
+        '200':
+          description: Theme updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThemeResponse'
+              example:
+                ok: true
+                theme: light
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ── Vehicles ───────────────────────────────────────────────
+  /api/vehicles:
+    post:
+      tags: [vehicles]
+      summary: Add a vehicle
+      operationId: addVehicle
+      description: >
+        Adds an animated vehicle marker to the map.
+        The vehicle follows a circular path around the supplied coordinates
+        (or the current map centre if omitted).
+        Broadcasts a `vehicle` event to all SSE subscribers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleRequest'
+            examples:
+              minimal:
+                summary: Name only
+                value:
+                  name: Taxi
+              full:
+                summary: All fields
+                value:
+                  name: Notarztwagen
+                  icon: 🚑
+                  color: "#ef4444"
+                  speed: 0.0008
+                  lat: 50.388
+                  lng: 8.072
+      responses:
+        '201':
+          description: Vehicle added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  name:
+                    type: string
+              example:
+                ok: true
+                name: Notarztwagen
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ── SSE stream ─────────────────────────────────────────────
+  /api/vehicles/stream:
+    get:
+      tags: [stream]
+      summary: Server-Sent Events stream
+      operationId: getEventStream
+      security: []   # No auth – browser EventSource cannot send headers
+      description: >
+        Persistent SSE connection. The server pushes JSON-encoded events
+        for every state change. Keep-alive comments (`: ping`) are sent
+        every 20 seconds.
+
+
+        **Event types**
+
+        | `type`          | Triggered by                        |
+        |-----------------|-------------------------------------|
+        | `vehicle`       | `POST /api/vehicles`                |
+        | `zone_created`  | `POST /api/zones`                   |
+        | `zone_updated`  | `PUT /api/zones/{id}`               |
+        | `zone_deleted`  | `DELETE /api/zones/{id}`            |
+        | `theme`         | `POST /api/theme` or config.json edit |
+
+
+        **Event envelope**
+
+        ```
+        data: {"type": "<event_type>", "data": { ... }}\n\n
+        ```
+      responses:
+        '200':
+          description: SSE stream opened
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                vehicle:
+                  summary: New vehicle event
+                  value: "data: {\"type\":\"vehicle\",\"data\":{\"name\":\"Taxi\",\"icon\":\"🚕\",\"color\":\"#f59e0b\"}}\n\n"
+                zone_created:
+                  summary: Zone created event
+                  value: "data: {\"type\":\"zone_created\",\"data\":{\"id\":1,\"name\":\"Sperrzone\",\"color\":\"#ef4444\",\"coords\":[[50.385,8.06],[50.392,8.07],[50.388,8.08]],\"fillOpacity\":0.2}}\n\n"
+                theme:
+                  summary: Theme change event
+                  value: "data: {\"type\":\"theme\",\"data\":{\"theme\":\"light\"}}\n\n"
+
+  # ── Zones ──────────────────────────────────────────────────
+  /api/zones:
+    get:
+      tags: [zones]
+      summary: List all zones
+      operationId: listZones
+      responses:
+        '200':
+          description: Array of all API-managed zones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Zone'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [zones]
+      summary: Create a zone
+      operationId: createZone
+      description: >
+        Creates a polygon zone and broadcasts a `zone_created` SSE event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ZoneRequest'
+            examples:
+              minimal:
+                summary: Required fields only
+                value:
+                  name: Sperrzone
+                  color: "#ef4444"
+                  coords:
+                    - [50.385, 8.060]
+                    - [50.392, 8.070]
+                    - [50.388, 8.080]
+              full:
+                summary: All fields
+                value:
+                  name: Naturschutzgebiet
+                  color: "#10b981"
+                  coords:
+                    - [50.405, 8.040]
+                    - [50.415, 8.060]
+                    - [50.410, 8.080]
+                    - [50.398, 8.075]
+                  fillOpacity: 0.18
+                  icon: 🌿
+                  desc: Geschütztes Waldgebiet
+      responses:
+        '201':
+          description: Zone created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/zones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ZoneId'
+
+    get:
+      tags: [zones]
+      summary: Get a zone
+      operationId: getZone
+      responses:
+        '200':
+          description: Zone found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags: [zones]
+      summary: Update a zone
+      operationId: updateZone
+      description: >
+        Replaces all zone fields and broadcasts a `zone_updated` SSE event.
+        All fields from the request body overwrite the stored values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ZoneRequest'
+      responses:
+        '200':
+          description: Zone updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [zones]
+      summary: Delete a zone
+      operationId: deleteZone
+      description: >
+        Removes the zone and broadcasts a `zone_deleted` SSE event.
+      responses:
+        '200':
+          description: Zone deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  id:
+                    type: integer
+              example:
+                ok: true
+                id: 1
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+# ─────────────────────────────────────────────────────────────
+# COMPONENTS
+# ─────────────────────────────────────────────────────────────
+components:
+
+  parameters:
+    ZoneId:
+      name: id
+      in: path
+      required: true
+      description: Zone ID (assigned by server on creation)
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Token
+      description: >
+        Static token stored in `config.json` under the `token` key.
+        The server generates a random token on first start and prints it
+        to the console. Change it by editing `config.json` directly –
+        the server picks it up within one second via live-reload.
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid Bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Unauthorized – set Authorization: Bearer <token>"
+
+    BadRequest:
+      description: Invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "'coords' must be an array of at least 3 [lat, lng] pairs"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Zone 42 not found
+
+  schemas:
+
+    # ── Theme ────────────────────────────────────────────────
+    ThemeRequest:
+      type: object
+      required: [theme]
+      properties:
+        theme:
+          type: string
+          enum: [dark, light]
+          description: Target UI theme
+
+    ThemeResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        theme:
+          type: string
+          enum: [dark, light]
+
+    # ── Vehicle ──────────────────────────────────────────────
+    VehicleRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Display name shown in the sidebar
+          example: Taxi
+        icon:
+          type: string
+          description: Emoji rendered as the marker icon
+          default: 🚗
+          example: 🚕
+        color:
+          type: string
+          description: CSS hex color for the marker and trail
+          pattern: '^#[0-9A-Fa-f]{6}$'
+          default: "#00e5ff"
+          example: "#f59e0b"
+        speed:
+          type: number
+          format: float
+          description: >
+            Simulation speed (degrees per animation frame).
+            Typical range 0.0001 (slow) – 0.001 (fast).
+          default: 0.0004
+          example: 0.0006
+        lat:
+          type: number
+          format: double
+          description: Starting latitude (defaults to map centre)
+          example: 50.388
+        lng:
+          type: number
+          format: double
+          description: Starting longitude (defaults to map centre)
+          example: 8.072
+
+    # ── Zone ────────────────────────────────────────────────
+    Coordinate:
+      type: array
+      description: "[latitude, longitude] pair"
+      items:
+        type: number
+        format: double
+      minItems: 2
+      maxItems: 2
+      example: [50.388, 8.072]
+
+    ZoneRequest:
+      type: object
+      required: [name, color, coords]
+      properties:
+        name:
+          type: string
+          description: Display name shown as the zone label
+          example: Sperrzone Nord
+        color:
+          type: string
+          description: CSS hex color for the polygon border and fill
+          pattern: '^#[0-9A-Fa-f]{6}$'
+          example: "#ef4444"
+        coords:
+          type: array
+          description: Polygon vertices in order – minimum 3 points
+          items:
+            $ref: '#/components/schemas/Coordinate'
+          minItems: 3
+          example:
+            - [50.385, 8.060]
+            - [50.392, 8.070]
+            - [50.388, 8.080]
+        fillOpacity:
+          type: number
+          format: float
+          description: Polygon fill opacity (0 = transparent, 1 = opaque)
+          minimum: 0
+          maximum: 1
+          default: 0.2
+          example: 0.18
+        icon:
+          type: string
+          description: Optional emoji shown before the zone name label
+          example: ⛔
+        desc:
+          type: string
+          description: Optional description shown in the popup
+          example: Zutritt verboten
+
+    Zone:
+      allOf:
+        - $ref: '#/components/schemas/ZoneRequest'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+              description: Server-assigned unique zone ID
+              example: 1
+
+    # ── Error ────────────────────────────────────────────────
+    Error:
+
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Human-readable error message
